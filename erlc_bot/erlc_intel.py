@@ -1143,6 +1143,17 @@ class ErlcAutomationEngine:
                             await channel.send(**send_kwargs)
                             self._last_ratio_alert_at[guild.id] = ts_now
                             ratio_alert_sent = True
+                            from erlc_bot.web_push import schedule_push_event
+
+                            schedule_push_event(
+                                bot,
+                                guild.id,
+                                event_type="low_staff",
+                                title=f"⚠️ Low Staff Ratio — {server_name}",
+                                body=f"{player_count} players online with only {online_staff}/{min_staff} staff.",
+                                url=f"/dashboard/{guild.id}/erlc",
+                                tag=f"low-staff-{guild.id}",
+                            )
                         except discord.HTTPException as exc:
                             logger.warning(
                                 "Could not send staff-ratio alert for guild %s: %s",
@@ -2977,6 +2988,22 @@ def register_erlc_intel_routes(
 
         ok, erlc_err = await erlc_client.run_command(
             config.resolve_authorization(), config.server_key, cmd
+        )
+
+        # Record interactive audit log entry
+        from erlc_bot.audit_log import record_audit_event
+
+        await record_audit_event(
+            server.bot,
+            guild.id,
+            category="erlc",
+            action=f"erlc.console.{action}",
+            actor_id=session.user_id,
+            actor_name=session.global_name,
+            source="web",
+            target=target or None,
+            summary=f"Web ER:LC console ran `{cmd}` ({'OK' if ok else f'Failed: {erlc_err}'})",
+            details={"ok": ok, "error": erlc_err or None},
         )
 
         # Record audit log entry in SQLite (and Discord command log channel on success)

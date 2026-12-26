@@ -1891,6 +1891,21 @@ async def apply_submission_decision(
     if updated is None:
         return {"ok": False, "status_code": 500, "error": f"Could not update application #{submission_id}."}
 
+    from erlc_bot.audit_log import record_audit_event
+
+    await record_audit_event(
+        bot,
+        guild.id,
+        category="applications",
+        action=f"application.{new_status}",
+        actor_id=reviewer_id,
+        actor_name=reviewer_display or str(reviewer_id),
+        source=("discord" if source_message is not None else "web"),
+        target=str(updated.get("username") or updated.get("user_id") or submission_id),
+        summary=f"Marked Application #{submission_id} as {new_status}",
+        details={"note": cleaned_note or None},
+    )
+
     form = await bot.db.run(store.get_form, int(updated["form_id"])) or {
         "id": updated["form_id"],
         "name": "Staff Application",
@@ -6259,8 +6274,29 @@ async def build_staff_profile_embed(
     embed.add_field(name="Weekly Quota", value=quota_text, inline=False)
     embed.add_field(name="Leave of Absence (LOA)", value=loa_value[:1024], inline=False)
     embed.add_field(name="Infractions", value=infraction_value[:1024], inline=False)
+    # Mod Calls (7d) section
+    modcall_value = "0 claimed (7d)"
+    if getattr(bot, "db", None) is not None and hasattr(bot.db, "_conn"):
+        try:
+            from erlc_bot.moderation import format_response_seconds, get_moderation_store
+
+            mc = await bot.db.run(
+                get_moderation_store(bot.db).get_staff_modcall_stats,
+                guild.id,
+                member.id,
+                since_ts=window_start,
+            )
+            if mc["claimed"] > 0:
+                modcall_value = (
+                    f"Claimed: **{mc['claimed']}** • Resolved: **{mc['resolved']}** "
+                    f"(Avg: {format_response_seconds(mc['avg_response_seconds'])})"
+                )
+        except Exception:
+            pass
+
     embed.add_field(name="Staff Feedback", value=feedback_value, inline=True)
     embed.add_field(name="SSU Hosting", value=ssu_value, inline=True)
+    embed.add_field(name="Mod Calls (7d)", value=modcall_value, inline=True)
 
     guild_name = getattr(guild, "name", None) or "Staff Operations"
     embed.set_footer(
@@ -6558,6 +6594,22 @@ async def build_weekly_quota_digest_embed(
         ops_lines.append(
             f"Staff Feedback (7d): **{fb_summary['avg_rating']:.2f} ⭐** ({fb_summary['count']} reviews)"
         )
+    if getattr(bot, "db", None) is not None and hasattr(bot.db, "_conn"):
+        try:
+            from erlc_bot.moderation import format_response_seconds, get_moderation_store
+
+            mc_guild = await bot.db.run(
+                get_moderation_store(bot.db).get_guild_modcall_stats,
+                guild.id,
+                since_ts=window_start,
+            )
+            if mc_guild["total"] > 0:
+                ops_lines.append(
+                    f"Mod Calls (7d): **{mc_guild['resolved']}/{mc_guild['total']}** resolved "
+                    f"(Avg Resp: {format_response_seconds(mc_guild['avg_response_seconds'])})"
+                )
+        except Exception:
+            pass
     if ops_lines:
         embed.add_field(
             name="📈 Tickets & Feedback",

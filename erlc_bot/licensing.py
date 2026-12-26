@@ -67,6 +67,8 @@ COMMAND_FEATURE_MAP: dict[str, str] = {
     "players": "erlc",
     "serverinfo": "erlc",
     "erlc": "erlc",
+    "case": "erlc",
+    "modlog": "erlc",
     "upload": "erlc",
     "roblox": "erlc",
     "bolo": "erlc",

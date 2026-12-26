@@ -570,6 +570,30 @@ async def create_ticket_for_interaction(
         await interaction.edit_original_response(
             content=f"{em('checkmark', '✅')} Your **{category.label}** ticket has been created: {ticket_channel.mention}"
         )
+        from erlc_bot.audit_log import record_audit_event
+        from erlc_bot.web_push import schedule_push_event
+
+        await record_audit_event(
+            bot,
+            guild.id,
+            category="tickets",
+            action="ticket.open",
+            actor_id=user.id,
+            actor_name=str(user),
+            source="discord",
+            target=f"#{ticket_channel.name}",
+            summary=f"Opened {category.label} ticket #{ticket_channel.name}",
+            details={"category": category.key, "subject": subject or None},
+        )
+        schedule_push_event(
+            bot,
+            guild.id,
+            event_type="new_ticket",
+            title=f"🎫 New {category.label} Ticket",
+            body=f"{user} opened #{ticket_channel.name}" + (f": {subject[:90]}" if subject else ""),
+            url=f"/dashboard/{guild.id}?tab=tickets",
+            tag=f"ticket-{guild.id}-{ticket_channel.id}",
+        )
 
 
 def _update_welcome_embed_status(
@@ -915,6 +939,21 @@ async def _log_ticket_closure(
             inline=True,
         )
     embed.add_field(name="Timestamp", value=f"<t:{ts}:F> (<t:{ts}:R>)", inline=False)
+
+    from erlc_bot.audit_log import record_audit_event
+
+    await record_audit_event(
+        bot,
+        guild.id,
+        category="tickets",
+        action="ticket.close",
+        actor_id=closed_by.id,
+        actor_name=str(closed_by),
+        source="discord",
+        target=f"#{channel_name}",
+        summary=f"Closed {category_display} ticket #{channel_name}" + (f" ({close_reason[:120]})" if close_reason else ""),
+        details={"owner_id": owner_id, "transcript_url": transcript_url, "message_count": message_count},
+    )
 
     try:
         await log_channel.send(

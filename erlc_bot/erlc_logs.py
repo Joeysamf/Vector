@@ -126,6 +126,8 @@ async def _maybe_post_high_risk_alert(
     alert_channel: discord.TextChannel,
     *,
     config: GuildConfig | None = None,
+    bot: Any = None,
+    guild_id: int | None = None,
 ) -> None:
     if feed != "commandlogs":
         return
@@ -151,6 +153,30 @@ async def _maybe_post_high_risk_alert(
         )
     except discord.HTTPException:
         pass
+    if bot is not None and guild_id is not None:
+        from erlc_bot.audit_log import record_audit_event
+        from erlc_bot.web_push import schedule_push_event
+
+        raw_player = str(entry.get("Player") or "Unknown")
+        await record_audit_event(
+            bot,
+            guild_id,
+            category="security",
+            action=f"erlc.high_risk.{verb}",
+            actor_name=raw_player,
+            source="system",
+            target=safe_cmd[:120],
+            summary=f"High-risk in-game command by {raw_player}: {safe_cmd[:180]}",
+        )
+        schedule_push_event(
+            bot,
+            guild_id,
+            event_type="high_risk_cmd",
+            title=f"⚠️ High-Risk Command (:{verb})",
+            body=f"{raw_player} ran {safe_cmd[:140]}",
+            url=f"/dashboard/{guild_id}/erlc",
+            tag=f"high-risk-{guild_id}-{verb}",
+        )
 
 
 async def poll_guild_erlc_logs(
@@ -233,6 +259,58 @@ async def poll_guild_erlc_logs(
             continue
 
         for entry in new_entries[-MAX_ENTRIES_PER_POLL:]:
+            if feed == "modcalls" and getattr(bot, "db", None) is not None and hasattr(bot.db, "_conn"):
+                from erlc_bot.moderation import (
+                    build_mod_call_embed,
+                    build_mod_call_view,
+                    get_moderation_store,
+                )
+                from erlc_bot.web_push import schedule_push_event
+
+                mod_store = get_moderation_store(bot)
+                entry_dt = _entry_timestamp(entry)
+                call = await bot.db.run(
+                    mod_store.record_mod_call,
+                    guild_id=guild_id,
+                    entry_key=_entry_key(feed, entry),
+                    caller_raw=str(entry.get("Caller") or "Unknown"),
+                    called_at=entry_dt.timestamp(),
+                )
+                embed = build_mod_call_embed(call, config=config)
+                view = build_mod_call_view(guild_id, call["id"], status=call["status"])
+                try:
+                    sent_msg = await channel.send(
+                        embed=embed,
+                        view=view,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+                    if getattr(sent_msg, "id", None) is not None:
+                        await bot.db.run(
+                            mod_store.set_mod_call_message,
+                            call["id"],
+                            channel.id,
+                            int(sent_msg.id),
+                        )
+                    posted += 1
+                except discord.HTTPException as exc:
+                    logger.warning(
+                        "Could not post ER:LC %s log in guild %s: %s",
+                        feed,
+                        guild_id,
+                        exc,
+                    )
+                    break
+                schedule_push_event(
+                    bot,
+                    guild_id,
+                    event_type="mod_call",
+                    title="🚨 New ER:LC Mod Call",
+                    body=f"{call['caller_username']} called !mod in-game.",
+                    url=f"/dashboard/{guild_id}/cases",
+                    tag=f"modcall-{guild_id}-{call['id']}",
+                )
+                continue
+
             embed = build_log_feed_embed(feed, entry, config=config)
             try:
                 await channel.send(
@@ -248,7 +326,22 @@ async def poll_guild_erlc_logs(
                     exc,
                 )
                 break
-            await _maybe_post_high_risk_alert(feed, entry, channel, config=config)
+            await _maybe_post_high_risk_alert(
+                feed, entry, channel, config=config, bot=bot, guild_id=guild_id
+            )
+            if feed == "joinlogs" and getattr(bot, "db", None) is not None and hasattr(bot.db, "_conn"):
+                try:
+                    from erlc_bot.moderation import maybe_alert_flagged_player_join
+
+                    await maybe_alert_flagged_player_join(
+                        bot, guild_id, config, entry, channel
+                    )
+                except Exception:
+                    logger.debug(
+                        "Flagged player join check failed for guild %s",
+                        guild_id,
+                        exc_info=True,
+                    )
 
         await bot.db.run(bot.db.set_log_cursor, guild_id, feed, keys[-1])
 

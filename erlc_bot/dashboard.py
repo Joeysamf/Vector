@@ -43,6 +43,7 @@ from erlc_bot.transcripts import (
 from erlc_bot.uploads import DEFAULT_UPLOADS_DIR
 from erlc_bot.utils import is_bot_owner, is_valid_http_url
 from erlc_bot.views import count_staff_players
+from erlc_bot.web_push import render_push_notifications_card
 
 if TYPE_CHECKING:
     from erlc_bot.admin_panel import OwnerAdminPanel
@@ -69,7 +70,7 @@ PWA_ICON_192_PATH = Path(__file__).resolve().parent / "assets" / "icon-192.png"
 PWA_ICON_512_PATH = Path(__file__).resolve().parent / "assets" / "icon-512.png"
 PWA_APPLE_ICON_PATH = Path(__file__).resolve().parent / "assets" / "apple-touch-icon.png"
 PWA_SERVICE_WORKER_JS = """\
-const CACHE_NAME = 'vector-pwa-v1';
+const CACHE_NAME = 'vector-pwa-v2';
 const STATIC_ASSETS = [
   '/static/shared/theme.css?v=3',
   '/static/shared/fx.js?v=4',
@@ -158,6 +159,42 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_) {
+    data = { title: 'Vector Alert', body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'Vector Alert';
+  const options = {
+    body: data.body || 'New ER:LC notification',
+    icon: data.icon || '/assets/icon-192.png',
+    badge: data.badge || '/assets/icon-192.png',
+    tag: data.tag || 'vector-alert',
+    data: { url: data.url || '/dashboard' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/dashboard';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.includes(targetUrl) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
 });
 """
 SHARED_WEB_DIR = Path(__file__).resolve().parent / "web" / "shared"
@@ -424,6 +461,7 @@ def _layout_page(
         <div class="nav-user">
           <span class="user-chip">{avatar}<span>{html.escape(session.global_name)}</span></span>
           <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
+          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
           {invite_btn}
           {owner_btn}
           <a class="btn btn-sm btn-ghost" href="/dashboard">Servers</a>
@@ -434,6 +472,7 @@ def _layout_page(
         nav_right = f"""
         <div class="nav-user">
           <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
+          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
           {invite_btn}
           <a class="btn btn-sm btn-primary" href="/auth/login">Log in with Discord</a>
         </div>
@@ -672,9 +711,14 @@ class TicketDashboardServer:
             "/transcript/{transcript_id}/asset/{asset_name}",
             self.handle_transcript_asset,
         )
+        from erlc_bot.audit_log import register_audit_log_routes
+        from erlc_bot.ban_appeals import register_ban_appeals_routes
         from erlc_bot.embed_builder import register_embed_builder_routes
         from erlc_bot.erlc_intel import register_erlc_intel_routes
+        from erlc_bot.moderation import register_moderation_routes
+        from erlc_bot.server_directory import register_server_directory_routes
         from erlc_bot.staff_apps import register_staff_apps_routes
+        from erlc_bot.web_push import register_web_push_routes
         from erlc_bot.web_setup import WebSetup
 
         self.web_setup = WebSetup(self)
@@ -682,6 +726,11 @@ class TicketDashboardServer:
         register_erlc_intel_routes(self, app)
         register_staff_apps_routes(self, app)
         register_embed_builder_routes(self, app)
+        register_audit_log_routes(self, app)
+        register_web_push_routes(self, app)
+        register_moderation_routes(self, app)
+        register_ban_appeals_routes(self, app)
+        register_server_directory_routes(self, app)
         license_gate = getattr(self.bot, "license", None)
         if license_gate is not None and license_gate.is_server:
             from erlc_bot.admin_panel import register_admin_and_license_routes
@@ -1235,6 +1284,18 @@ class TicketDashboardServer:
         if oauth_guild is not None and _has_manage_guild_perm(oauth_guild):
             return True, True, None
         return False, False, set()
+
+    async def _resolve_guild_access(
+        self,
+        guild: discord.Guild,
+        user_id: int,
+        oauth_guild: dict[str, Any] | None,
+    ) -> tuple[bool, bool]:
+        """Return ``(is_staff, is_admin)`` verified against live guild state."""
+        is_admin, is_staff, _allowed = await self._allowed_categories_for_user_async(
+            guild, user_id, oauth_guild
+        )
+        return is_staff, is_admin
 
     def _collect_open_tickets(
         self,
@@ -2312,7 +2373,50 @@ class TicketDashboardServer:
                     </div>
                     <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/builder">Open Embed Builder →</a></div>
                   </div>
+                  <div class="card card-clickable ov-action-card">
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                      <div class="ov-action-top">
+                        <div class="card-title">Mod Cases &amp; Mod Calls</div>
+                        <span class="pill pill-accent">Moderation</span>
+                      </div>
+                      <div class="muted" style="font-size:13px;line-height:1.5;">Track numbered player warnings/bans, join-alert flags, and live mod-call response stats.</div>
+                    </div>
+                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/cases">Open Mod Cases →</a></div>
+                  </div>
+                  <div class="card card-clickable ov-action-card">
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                      <div class="ov-action-top">
+                        <div class="card-title">Ban Appeals</div>
+                        <span class="pill pill-accent">Portal</span>
+                      </div>
+                      <div class="muted" style="font-size:13px;line-height:1.5;">Review web ban appeals and approve with one-click in-game <code>:unban</code> execution.</div>
+                    </div>
+                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/appeals">Manage Appeals →</a></div>
+                  </div>
+                  <div class="card card-clickable ov-action-card">
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                      <div class="ov-action-top">
+                        <div class="card-title">Audit Log</div>
+                        <span class="pill pill-accent">History</span>
+                      </div>
+                      <div class="muted" style="font-size:13px;line-height:1.5;">Filter and export every Discord command, dashboard edit, ticket close, and staff action.</div>
+                    </div>
+                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/audit">View Audit Log →</a></div>
+                  </div>
+                  {f'''
+                  <div class="card card-clickable ov-action-card">
+                    <div style="display:flex;flex-direction:column;gap:8px;">
+                      <div class="ov-action-top">
+                        <div class="card-title">Public Server Page</div>
+                        <span class="pill {"pill-open" if (config and config.public_directory_enabled) else ""}">{"Listed" if (config and config.public_directory_enabled) else "Opt-In"}</span>
+                      </div>
+                      <div class="muted" style="font-size:13px;line-height:1.5;">Publish your live ER:LC server card into the Vector Server Library (<code>/servers</code>).</div>
+                    </div>
+                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/public-page">Configure Public Page →</a></div>
+                  </div>
+                  ''' if is_admin else ''}
                 </div>
+                {render_push_notifications_card(guild.id, session.csrf_token)}
               </div>
             </section>
             """
@@ -2338,12 +2442,22 @@ class TicketDashboardServer:
               <a class="dash-tab" href="/dashboard/{guild.id}/erlc">
                 <span class="dash-tab-left"><span>ER:LC Console</span></span>
               </a>
+              <a class="dash-tab" href="/dashboard/{guild.id}/cases">
+                <span class="dash-tab-left"><span>Mod Cases</span></span>
+              </a>
+              <a class="dash-tab" href="/dashboard/{guild.id}/appeals">
+                <span class="dash-tab-left"><span>Ban Appeals</span></span>
+              </a>
               <a class="dash-tab" href="/dashboard/{guild.id}/applications">
                 <span class="dash-tab-left"><span>Applications</span></span>
               </a>
               <a class="dash-tab" href="/dashboard/{guild.id}/builder">
                 <span class="dash-tab-left"><span>Embed Builder</span></span>
               </a>
+              <a class="dash-tab" href="/dashboard/{guild.id}/audit">
+                <span class="dash-tab-left"><span>Audit Log</span></span>
+              </a>
+              {f'<a class="dash-tab" href="/dashboard/{guild.id}/public-page"><span class="dash-tab-left"><span>Public Page</span></span></a>' if is_admin else ''}
             </div>
             """
             if is_staff
@@ -2611,6 +2725,18 @@ class TicketDashboardServer:
             config.auto_hint_messages = cleaned_msgs
 
         await self.bot.config_store.save_async(guild.id)
+        from erlc_bot.audit_log import record_audit_event
+
+        await record_audit_event(
+            self.bot,
+            guild.id,
+            category="settings",
+            action="settings.update",
+            actor_id=session.user_id,
+            actor_name=session.global_name,
+            source="web",
+            summary="Updated server configuration via Web Dashboard Settings",
+        )
         try:
             await self.bot.refresh_guild_embeds(guild.id, config)
         except Exception:

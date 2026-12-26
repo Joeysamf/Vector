@@ -426,6 +426,7 @@ class OwnerAdminPanel:
             {_btn("/admin", "🔑 License Keys", "keys")}
             {_btn("/admin/servers", "🖥️ All Discord Servers", "servers")}
             {_btn("/admin/updates", updates_label, "updates")}
+            {_btn("/admin/backups", "🗄️ DB Backups", "backups")}
           </div>
         </div>
         """
@@ -2252,6 +2253,134 @@ class OwnerAdminPanel:
             f"/admin/servers?msg={quote(msg)}", headers=NO_STORE_HEADERS
         )
 
+    async def handle_backups_page(self, request: web.Request) -> web.StreamResponse:
+        from erlc_bot.backups import (
+            list_sqlite_backups,
+            resolve_backup_dir,
+            resolve_backup_interval_seconds,
+            resolve_backup_retention,
+        )
+
+        session = await self._require_owner(request)
+        backups = await self.bot.db.run(list_sqlite_backups, self.bot.db)
+        backup_dir = resolve_backup_dir(self.bot.db.path)
+        interval_hrs = int(round(resolve_backup_interval_seconds() / 3600.0))
+        retention = resolve_backup_retention()
+        flash = request.query.get("msg", "").strip()
+        err = request.query.get("err", "").strip()
+        flash_html = (
+            f'<div class="alert alert-ok">{html.escape(flash)}</div>'
+            if flash
+            else (f'<div class="alert">{html.escape(err)}</div>' if err else "")
+        )
+
+        rows: list[str] = []
+        for b in backups:
+            size_kib = b["size_bytes"] / 1024.0
+            fname = html.escape(b["filename"])
+            rows.append(
+                f"""
+                <tr>
+                  <td><code>{fname}</code></td>
+                  <td>{size_kib:.1f} KiB</td>
+                  <td>{_fmt_ts_html(b['created_at'])}</td>
+                  <td style="white-space:nowrap;">
+                    <a class="btn btn-ghost btn-sm" href="/admin/backups/{quote(b['filename'])}/download">⬇ Download</a>
+                    <form method="post" action="/admin/backups/{quote(b['filename'])}/delete" style="display:inline;" onsubmit="return confirm('Delete backup {fname}?');">
+                      <input type="hidden" name="csrf_token" value="{html.escape(session.csrf_token)}">
+                      <button class="btn btn-ghost btn-sm" style="color:#fca5a5;" type="submit">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+                """
+            )
+
+        body = f"""
+        {self._admin_subnav("backups")}
+        {flash_html}
+        <div class="card" style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <div>
+            <h3 style="margin:0 0 4px;">🗄️ Automated SQLite Backups</h3>
+            <p class="muted" style="margin:0;font-size:13px;">
+              Online crash-safe <code>.backup()</code> snapshots compressed to <code>{html.escape(str(backup_dir))}</code>
+              every <strong>{interval_hrs}h</strong> (retaining last <strong>{retention}</strong> backups).
+            </p>
+          </div>
+          <form method="post" action="/admin/backups/create">
+            <input type="hidden" name="csrf_token" value="{html.escape(session.csrf_token)}">
+            <button class="btn btn-primary btn-sm" type="submit">＋ Create Backup Now</button>
+          </form>
+        </div>
+        <div class="card">
+          {
+            f'<div class="table-wrap"><table><thead><tr><th>Filename</th><th>Size</th><th>Created</th><th>Actions</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+            if rows
+            else '<div class="empty">No SQLite backups have been created yet. Click <strong>Create Backup Now</strong> above.</div>'
+          }
+        </div>
+        """
+        return self._html_response(
+            title="SQLite Backups — Owner Panel",
+            body_html=body,
+            session=session,
+        )
+
+    async def handle_backup_create(self, request: web.Request) -> web.StreamResponse:
+        from erlc_bot.backups import create_sqlite_backup, upload_backup_to_webhook
+
+        session = await self._require_owner(request)
+        form = await request.post()
+        self._verify_csrf(session, str(form.get("csrf_token", "")).strip())
+        info = await self.bot.db.run(create_sqlite_backup, self.bot.db, label="manual")
+        uploaded = await upload_backup_to_webhook(info)
+        msg = f"Created backup {info['filename']} ({info['size_bytes'] / 1024.0:.1f} KiB)."
+        if uploaded:
+            msg += " Uploaded to BACKUP_WEBHOOK_URL."
+        raise web.HTTPFound(f"/admin/backups?msg={quote(msg)}", headers=NO_STORE_HEADERS)
+
+    async def handle_backup_download(self, request: web.Request) -> web.StreamResponse:
+        from pathlib import Path
+        from erlc_bot.backups import resolve_backup_dir
+
+        await self._require_owner(request)
+        filename = request.match_info["filename"].strip()
+        if "/" in filename or "\\" in filename or ".." in filename or not filename.endswith(".db.gz"):
+            raise web.HTTPBadRequest(text="Invalid backup filename.", headers=NO_STORE_HEADERS)
+        bdir = resolve_backup_dir(self.bot.db.path).resolve()
+        target = (bdir / filename).resolve()
+        try:
+            target.relative_to(bdir)
+        except ValueError:
+            raise web.HTTPBadRequest(text="Invalid backup path.", headers=NO_STORE_HEADERS)
+        if not target.is_file():
+            raise web.HTTPNotFound(text="Backup file not found.", headers=NO_STORE_HEADERS)
+        return web.Response(
+            body=Path(target).read_bytes(),
+            content_type="application/gzip",
+            headers={
+                **NO_STORE_HEADERS,
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            },
+        )
+
+    async def handle_backup_delete(self, request: web.Request) -> web.StreamResponse:
+        from erlc_bot.backups import delete_sqlite_backup
+
+        session = await self._require_owner(request)
+        form = await request.post()
+        self._verify_csrf(session, str(form.get("csrf_token", "")).strip())
+        filename = request.match_info["filename"].strip()
+        deleted = await self.bot.db.run(delete_sqlite_backup, self.bot.db, filename)
+        if not deleted:
+            raise web.HTTPFound(
+                f"/admin/backups?err={quote('Backup file not found.')}",
+                headers=NO_STORE_HEADERS,
+            )
+        raise web.HTTPFound(
+            f"/admin/backups?msg={quote(f'Deleted backup {filename}.')}",
+            headers=NO_STORE_HEADERS,
+        )
+
 
 def register_admin_and_license_routes(
     app: web.Application, dashboard: TicketDashboardServer
@@ -2292,4 +2421,8 @@ def register_admin_and_license_routes(
     )
     app.router.add_post("/admin/servers/{guild_id}/unbind", panel.handle_server_unbind)
     app.router.add_post("/admin/servers/{guild_id}/leave", panel.handle_server_leave)
+    app.router.add_get("/admin/backups", panel.handle_backups_page)
+    app.router.add_post("/admin/backups/create", panel.handle_backup_create)
+    app.router.add_get("/admin/backups/{filename}/download", panel.handle_backup_download)
+    app.router.add_post("/admin/backups/{filename}/delete", panel.handle_backup_delete)
     return panel

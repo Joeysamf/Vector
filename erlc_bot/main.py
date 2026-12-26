@@ -66,7 +66,11 @@ from erlc_bot.lifecycle import (
     read_local_git_commit,
     send_lifecycle_webhook,
 )
+from erlc_bot.audit_log import get_audit_log_store, record_audit_event
+from erlc_bot.backups import run_scheduled_backup_tick
+from erlc_bot.ban_appeals import BAN_APPEAL_DYNAMIC_ITEMS
 from erlc_bot.mod_scenes import ModSceneManager
+from erlc_bot.moderation import MODERATION_DYNAMIC_ITEMS, register_moderation_commands
 from erlc_bot.music import MusicManager
 from erlc_bot.music_sources import cleanup_stale_audio_cache
 from erlc_bot.permissions import can_run_erlc_command, is_erlc_mod
@@ -467,6 +471,8 @@ class ErlcBot(commands.Bot):
             *SUGGESTIONS_DYNAMIC_ITEMS,
             *SHIFT_AND_LOA_DYNAMIC_ITEMS,
             *STAFF_OPS_DYNAMIC_ITEMS,
+            *MODERATION_DYNAMIC_ITEMS,
+            *BAN_APPEAL_DYNAMIC_ITEMS,
         )
         self._register_app_commands()
         self.tree.on_error = self._on_app_command_error  # type: ignore[method-assign]
@@ -985,6 +991,17 @@ class ErlcBot(commands.Bot):
         actor: discord.abc.User,
         command: str,
     ) -> None:
+        await record_audit_event(
+            self,
+            guild.id,
+            category="erlc",
+            action="erlc.command",
+            actor_id=actor.id,
+            actor_name=str(actor),
+            source="discord",
+            target=command.split(None, 2)[1] if len(command.split()) >= 2 else None,
+            summary=f"Executed in-game command `{command[:180]}`",
+        )
         log_channel = self._resolve_log_channel(guild, config)
         if log_channel is None:
             return
@@ -1277,6 +1294,10 @@ class ErlcBot(commands.Bot):
                 await run_weekly_quota_digest_tick(self)
             except Exception:
                 logger.exception("Error during weekly quota digest tick")
+            try:
+                await run_scheduled_backup_tick(self)
+            except Exception:
+                logger.exception("Error during scheduled SQLite backup tick")
 
         now_ts = time.time()
         if now_ts - self._last_v5_prune_ts >= 86400.0:
@@ -1285,6 +1306,7 @@ class ErlcBot(commands.Bot):
                 store = get_erlc_intel_store(self)
                 await self.db.run(store.prune_old_history, 30)
                 await self.db.run(store.prune_old_telemetry, 7)
+                await self.db.run(get_audit_log_store(self).prune_old, 90)
             except Exception:
                 logger.exception("Error pruning old ER:LC history/telemetry")
 
@@ -1828,6 +1850,7 @@ class ErlcBot(commands.Bot):
         self.tree.add_command(build_autorole_group(self))
         register_staff_apps_commands(self)
         register_suggestions_commands(self)
+        register_moderation_commands(self)
 
 
 def main() -> None:

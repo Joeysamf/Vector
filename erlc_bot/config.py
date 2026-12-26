@@ -357,6 +357,23 @@ class GuildConfig:
     # v5 Tickets & community
     ticket_ratings_enabled: bool = True
     suggestions_channel_id: int | None = None
+    # v6 Moderation, Ban Appeals & Public Server Directory
+    mod_case_alert_channel_id: int | None = None
+    ban_appeals_enabled: bool = False
+    ban_appeal_channel_id: int | None = None
+    ban_appeal_ping_role_ids: list[int] = field(default_factory=list)
+    ban_appeal_intro: str | None = None
+    ban_appeal_questions: list[str] = field(default_factory=list)
+    ban_appeal_auto_unban: bool = True
+    public_directory_enabled: bool = False
+    public_slug: str | None = None
+    public_tagline: str | None = None
+    public_description: str | None = None
+    public_invite_url: str | None = None
+    public_tags: list[str] = field(default_factory=list)
+    public_show_join_code: bool = True
+    public_show_applications: bool = True
+    public_show_appeals: bool = True
     removed_at: float | None = None
 
     @classmethod
@@ -551,6 +568,32 @@ class GuildConfig:
             suggestions_channel_id=_as_optional_int(
                 data.get("suggestions_channel_id")
             ),
+            mod_case_alert_channel_id=_as_optional_int(
+                data.get("mod_case_alert_channel_id")
+            ),
+            ban_appeals_enabled=_as_bool(data.get("ban_appeals_enabled"), False),
+            ban_appeal_channel_id=_as_optional_int(
+                data.get("ban_appeal_channel_id")
+            ),
+            ban_appeal_ping_role_ids=_as_int_list(
+                data.get("ban_appeal_ping_role_ids")
+            ),
+            ban_appeal_intro=_as_optional_str(data.get("ban_appeal_intro")),
+            ban_appeal_questions=_as_str_list(data.get("ban_appeal_questions")),
+            ban_appeal_auto_unban=_as_bool(data.get("ban_appeal_auto_unban"), True),
+            public_directory_enabled=_as_bool(
+                data.get("public_directory_enabled"), False
+            ),
+            public_slug=_as_optional_str(data.get("public_slug")),
+            public_tagline=_as_optional_str(data.get("public_tagline")),
+            public_description=_as_optional_str(data.get("public_description")),
+            public_invite_url=_as_optional_str(data.get("public_invite_url")),
+            public_tags=_as_str_list(data.get("public_tags")),
+            public_show_join_code=_as_bool(data.get("public_show_join_code"), True),
+            public_show_applications=_as_bool(
+                data.get("public_show_applications"), True
+            ),
+            public_show_appeals=_as_bool(data.get("public_show_appeals"), True),
             removed_at=_as_optional_float(data.get("removed_at")),
         )
 
@@ -624,11 +667,40 @@ class GuildConfig:
             "quota_digest_channel_id": self.quota_digest_channel_id,
             "infraction_escalation_channel_id": self.infraction_escalation_channel_id,
             "suggestions_channel_id": self.suggestions_channel_id,
+            "mod_case_alert_channel_id": self.mod_case_alert_channel_id,
+            "ban_appeal_channel_id": self.ban_appeal_channel_id,
+            "ban_appeal_intro": self.ban_appeal_intro,
+            "public_slug": self.public_slug,
+            "public_tagline": self.public_tagline,
+            "public_description": self.public_description,
+            "public_invite_url": self.public_invite_url,
             "removed_at": self.removed_at,
         }
         for key, value in optional_fields.items():
             if value is not None:
                 payload[key] = value
+        if self.ban_appeals_enabled:
+            payload["ban_appeals_enabled"] = True
+        if self.ban_appeal_ping_role_ids:
+            payload["ban_appeal_ping_role_ids"] = self.ban_appeal_ping_role_ids
+        if self.ban_appeal_questions:
+            cleaned_q = _as_str_list(self.ban_appeal_questions)
+            if cleaned_q:
+                payload["ban_appeal_questions"] = cleaned_q
+        if not self.ban_appeal_auto_unban:
+            payload["ban_appeal_auto_unban"] = False
+        if self.public_directory_enabled:
+            payload["public_directory_enabled"] = True
+        if self.public_tags:
+            cleaned_tags = _as_str_list(self.public_tags)
+            if cleaned_tags:
+                payload["public_tags"] = cleaned_tags
+        if not self.public_show_join_code:
+            payload["public_show_join_code"] = False
+        if not self.public_show_applications:
+            payload["public_show_applications"] = False
+        if not self.public_show_appeals:
+            payload["public_show_appeals"] = False
         if self.shift_quota_minutes != 240:
             payload["shift_quota_minutes"] = self.shift_quota_minutes
         if self.auto_join_pm_enabled:

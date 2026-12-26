@@ -1455,6 +1455,7 @@ def render_bot_home_page(
         <div class="nav-user">
           <span class="user-chip">{avatar_html}<span>{html.escape(logged_in_user)}</span></span>
           <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
+          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
           {owner_btn}
           <a class="btn btn-sm btn-ghost" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite Vector ↗</a>
           <a class="btn btn-sm btn-primary" href="/dashboard">Open Dashboard →</a>
@@ -1468,6 +1469,7 @@ def render_bot_home_page(
         nav_right = f"""
         <div class="nav-user">
           <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
+          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
           <a class="btn btn-sm btn-ghost" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite Vector ↗</a>
           <a class="btn btn-sm btn-primary" href="/auth/login">{_ICON_DISCORD} Log in</a>
         </div>
