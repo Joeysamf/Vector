@@ -72,8 +72,18 @@
         if (!target) return;
         e.preventDefault();
         activateTab(target, true);
+        const mobileDrawer = btn.closest('.dash-mobile-drawer');
+        if (mobileDrawer && window.innerWidth <= 900) {
+          mobileDrawer.removeAttribute('open');
+        }
       });
     });
+
+    // Keep mobile sidebar dropdown collapsed on narrow viewports by default
+    const mobileDrawer = document.querySelector('.dash-mobile-drawer');
+    if (mobileDrawer && window.innerWidth <= 900) {
+      mobileDrawer.removeAttribute('open');
+    }
 
     // Also allow any in-page jump button with data-open-tab="settings"
     document.querySelectorAll('[data-open-tab]').forEach((el) => {

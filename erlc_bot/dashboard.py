@@ -70,10 +70,10 @@ PWA_ICON_192_PATH = Path(__file__).resolve().parent / "assets" / "icon-192.png"
 PWA_ICON_512_PATH = Path(__file__).resolve().parent / "assets" / "icon-512.png"
 PWA_APPLE_ICON_PATH = Path(__file__).resolve().parent / "assets" / "apple-touch-icon.png"
 PWA_SERVICE_WORKER_JS = """\
-const CACHE_NAME = 'vector-pwa-v2';
+const CACHE_NAME = 'vector-pwa-v3';
 const STATIC_ASSETS = [
-  '/static/shared/theme.css?v=3',
-  '/static/shared/fx.js?v=4',
+  '/static/shared/theme.css?v=4',
+  '/static/shared/fx.js?v=5',
   '/assets/icon-192.png',
   '/assets/icon-512.png',
   '/assets/bot-icon.jpg',
@@ -495,7 +495,7 @@ def _layout_page(
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/shared/theme.css?v=3">
+  <link rel="stylesheet" href="/static/shared/theme.css?v=4">
   <title>{html.escape(title)}</title>
 </head>
 <body>
@@ -532,7 +532,7 @@ def _layout_page(
       <a href="{html.escape(portfolio_url)}/privacy-policy">Privacy Policy</a>
     </nav>
   </footer>
-  <script src="/static/shared/fx.js?v=4" defer></script>
+  <script src="/static/shared/fx.js?v=5" defer></script>
 </body>
 </html>"""
 
@@ -2162,7 +2162,7 @@ class TicketDashboardServer:
 
         valid_tabs = {"tickets", "stats", "transcripts"}
         if is_staff:
-            valid_tabs.add("overview")
+            valid_tabs.update({"overview", "notifications"})
         if is_admin:
             valid_tabs.add("settings")
         raw_tab = request.query.get("tab", "").strip().lower()
@@ -2363,63 +2363,30 @@ class TicketDashboardServer:
                     </div>
                     <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/applications">Manage Applications →</a></div>
                   </div>
-                  <div class="card card-clickable ov-action-card">
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                      <div class="ov-action-top">
-                        <div class="card-title">Embed Builder</div>
-                        <span class="pill pill-accent">Studio</span>
-                      </div>
-                      <div class="muted" style="font-size:13px;line-height:1.5;">Design, save presets for, and publish Discord embeds and Components V2 announcements.</div>
-                    </div>
-                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/builder">Open Embed Builder →</a></div>
-                  </div>
-                  <div class="card card-clickable ov-action-card">
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                      <div class="ov-action-top">
-                        <div class="card-title">Mod Cases &amp; Mod Calls</div>
-                        <span class="pill pill-accent">Moderation</span>
-                      </div>
-                      <div class="muted" style="font-size:13px;line-height:1.5;">Track numbered player warnings/bans, join-alert flags, and live mod-call response stats.</div>
-                    </div>
-                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/cases">Open Mod Cases →</a></div>
-                  </div>
-                  <div class="card card-clickable ov-action-card">
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                      <div class="ov-action-top">
-                        <div class="card-title">Ban Appeals</div>
-                        <span class="pill pill-accent">Portal</span>
-                      </div>
-                      <div class="muted" style="font-size:13px;line-height:1.5;">Review web ban appeals and approve with one-click in-game <code>:unban</code> execution.</div>
-                    </div>
-                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/appeals">Manage Appeals →</a></div>
-                  </div>
-                  <div class="card card-clickable ov-action-card">
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                      <div class="ov-action-top">
-                        <div class="card-title">Audit Log</div>
-                        <span class="pill pill-accent">History</span>
-                      </div>
-                      <div class="muted" style="font-size:13px;line-height:1.5;">Filter and export every Discord command, dashboard edit, ticket close, and staff action.</div>
-                    </div>
-                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/audit">View Audit Log →</a></div>
-                  </div>
-                  {f'''
-                  <div class="card card-clickable ov-action-card">
-                    <div style="display:flex;flex-direction:column;gap:8px;">
-                      <div class="ov-action-top">
-                        <div class="card-title">Public Server Page</div>
-                        <span class="pill {"pill-open" if (config and config.public_directory_enabled) else ""}">{"Listed" if (config and config.public_directory_enabled) else "Opt-In"}</span>
-                      </div>
-                      <div class="muted" style="font-size:13px;line-height:1.5;">Publish your live ER:LC server card into the Vector Server Library (<code>/servers</code>).</div>
-                    </div>
-                    <div><a class="btn btn-accent btn-sm" href="/dashboard/{guild.id}/public-page">Configure Public Page →</a></div>
-                  </div>
-                  ''' if is_admin else ''}
                 </div>
-                {render_push_notifications_card(guild.id, session.csrf_token)}
               </div>
             </section>
             """
+            if is_staff
+            else ""
+        )
+
+        notifications_panel_html = (
+            f"""
+            <section class="tab-panel" data-tab-panel="notifications"{" hidden" if active_tab != "notifications" else ""}>
+              <div class="section-head" style="margin-top:0;">
+                <h2>Push Notifications</h2>
+              </div>
+              {render_push_notifications_card(guild.id, session.csrf_token)}
+            </section>
+            """
+            if is_staff
+            else ""
+        )
+
+        notifications_tab_btn = (
+            f'<a class="dash-tab{" active" if active_tab == "notifications" else ""}" href="{html.escape(_page_url(1, target_tab="notifications"))}" data-tab-target="notifications" role="tab" aria-selected="{"true" if active_tab == "notifications" else "false"}">'
+            '<span class="dash-tab-left"><span>Push Alerts</span></span></a>'
             if is_staff
             else ""
         )
@@ -2436,29 +2403,59 @@ class TicketDashboardServer:
             else ""
         )
 
-        staff_tools_nav_html = (
+        erlc_mod_dropdown_html = (
             f"""
-            <div class="dash-tabs" style="margin-top:10px;" aria-label="Staff tools">
-              <a class="dash-tab" href="/dashboard/{guild.id}/erlc">
-                <span class="dash-tab-left"><span>ER:LC Console</span></span>
-              </a>
-              <a class="dash-tab" href="/dashboard/{guild.id}/cases">
-                <span class="dash-tab-left"><span>Mod Cases</span></span>
-              </a>
-              <a class="dash-tab" href="/dashboard/{guild.id}/appeals">
-                <span class="dash-tab-left"><span>Ban Appeals</span></span>
-              </a>
-              <a class="dash-tab" href="/dashboard/{guild.id}/applications">
-                <span class="dash-tab-left"><span>Applications</span></span>
-              </a>
-              <a class="dash-tab" href="/dashboard/{guild.id}/builder">
-                <span class="dash-tab-left"><span>Embed Builder</span></span>
-              </a>
-              <a class="dash-tab" href="/dashboard/{guild.id}/audit">
-                <span class="dash-tab-left"><span>Audit Log</span></span>
-              </a>
-              {f'<a class="dash-tab" href="/dashboard/{guild.id}/public-page"><span class="dash-tab-left"><span>Public Page</span></span></a>' if is_admin else ''}
-            </div>
+            <details class="dash-nav-group">
+              <summary>ER:LC &amp; Moderation</summary>
+              <div class="dash-nav-group-body">
+                <a class="dash-tab" href="/dashboard/{guild.id}/erlc">
+                  <span class="dash-tab-left"><span>ER:LC Console</span></span>
+                </a>
+                <a class="dash-tab" href="/dashboard/{guild.id}/cases">
+                  <span class="dash-tab-left"><span>Mod Cases</span></span>
+                </a>
+                <a class="dash-tab" href="/dashboard/{guild.id}/appeals">
+                  <span class="dash-tab-left"><span>Ban Appeals</span></span>
+                </a>
+              </div>
+            </details>
+            """
+            if is_staff
+            else ""
+        )
+
+        community_dropdown_html = (
+            f"""
+            <details class="dash-nav-group">
+              <summary>Community &amp; Studio</summary>
+              <div class="dash-nav-group-body">
+                <a class="dash-tab" href="/dashboard/{guild.id}/applications">
+                  <span class="dash-tab-left"><span>Applications</span></span>
+                </a>
+                <a class="dash-tab" href="/dashboard/{guild.id}/builder">
+                  <span class="dash-tab-left"><span>Embed Builder</span></span>
+                </a>
+                {f'<a class="dash-tab" href="/dashboard/{guild.id}/public-page"><span class="dash-tab-left"><span>Public Server Page</span></span></a>' if is_admin else ''}
+              </div>
+            </details>
+            """
+            if is_staff
+            else ""
+        )
+
+        system_open = " open" if active_tab in {"notifications", "settings"} else ""
+        system_dropdown_html = (
+            f"""
+            <details class="dash-nav-group"{system_open}>
+              <summary>Alerts &amp; Settings</summary>
+              <div class="dash-nav-group-body">
+                {notifications_tab_btn}
+                <a class="dash-tab" href="/dashboard/{guild.id}/audit">
+                  <span class="dash-tab-left"><span>Audit Log</span></span>
+                </a>
+                {settings_tab_btn}
+              </div>
+            </details>
             """
             if is_staff
             else ""
@@ -2479,22 +2476,31 @@ class TicketDashboardServer:
               {setup_wizard_btn}
             </div>
 
-            <nav class="dash-tabs" data-dash-tabs="1" role="tablist" aria-label="Dashboard sections">
-              {overview_tab_btn}
-              <a class="dash-tab{" active" if active_tab == "tickets" else ""}" href="{html.escape(_page_url(1, target_tab="tickets"))}" data-tab-target="tickets" role="tab" aria-selected="{"true" if active_tab == "tickets" else "false"}">
-                <span class="dash-tab-left"><span>{tickets_label}</span></span>
-                <span class="dash-tab-badge">{len(open_tickets)}</span>
-              </a>
-              <a class="dash-tab{" active" if active_tab == "stats" else ""}" href="{html.escape(_page_url(1, target_tab="stats"))}" data-tab-target="stats" role="tab" aria-selected="{"true" if active_tab == "stats" else "false"}">
-                <span class="dash-tab-left"><span>Server Stats</span></span>
-              </a>
-              <a class="dash-tab{" active" if active_tab == "transcripts" else ""}" href="{html.escape(_page_url(1, target_tab="transcripts"))}" data-tab-target="transcripts" role="tab" aria-selected="{"true" if active_tab == "transcripts" else "false"}">
-                <span class="dash-tab-left"><span>Transcripts</span></span>
-                <span class="dash-tab-badge">{total_transcripts}</span>
-              </a>
-              {settings_tab_btn}
-            </nav>
-            {staff_tools_nav_html}
+            <details class="dash-mobile-drawer" open>
+              <summary class="dash-mobile-summary">Navigation — {html.escape(guild.name)}</summary>
+              <nav class="dash-nav-stack" data-dash-tabs="1" role="tablist" aria-label="Dashboard sections">
+                <details class="dash-nav-group" open>
+                  <summary>Workspace</summary>
+                  <div class="dash-nav-group-body">
+                    {overview_tab_btn}
+                    <a class="dash-tab{" active" if active_tab == "tickets" else ""}" href="{html.escape(_page_url(1, target_tab="tickets"))}" data-tab-target="tickets" role="tab" aria-selected="{"true" if active_tab == "tickets" else "false"}">
+                      <span class="dash-tab-left"><span>{tickets_label}</span></span>
+                      <span class="dash-tab-badge">{len(open_tickets)}</span>
+                    </a>
+                    <a class="dash-tab{" active" if active_tab == "stats" else ""}" href="{html.escape(_page_url(1, target_tab="stats"))}" data-tab-target="stats" role="tab" aria-selected="{"true" if active_tab == "stats" else "false"}">
+                      <span class="dash-tab-left"><span>Server Stats</span></span>
+                    </a>
+                    <a class="dash-tab{" active" if active_tab == "transcripts" else ""}" href="{html.escape(_page_url(1, target_tab="transcripts"))}" data-tab-target="transcripts" role="tab" aria-selected="{"true" if active_tab == "transcripts" else "false"}">
+                      <span class="dash-tab-left"><span>Transcripts</span></span>
+                      <span class="dash-tab-badge">{total_transcripts}</span>
+                    </a>
+                  </div>
+                </details>
+                {erlc_mod_dropdown_html}
+                {community_dropdown_html}
+                {system_dropdown_html}
+              </nav>
+            </details>
           </aside>
 
           <div class="dash-main">
@@ -2527,6 +2533,7 @@ class TicketDashboardServer:
               {transcripts_html}
             </section>
 
+            {notifications_panel_html}
             {settings_panel_html}
           </div>
         </div>

@@ -887,9 +887,97 @@ details.config-panel > summary {
 .dash-sidebar {
   position: sticky;
   top: 86px;
+  max-height: calc(100vh - 102px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.dash-sidebar::-webkit-scrollbar {
+  width: 5px;
+}
+.dash-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dash-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+.dash-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.dash-nav-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-nav-group {
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  overflow: hidden;
+}
+
+.dash-nav-group > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.dash-nav-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dash-nav-group > summary:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dash-nav-group > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+  margin-right: 2px;
+  opacity: 0.75;
+}
+
+.dash-nav-group[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.dash-nav-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 7px 7px;
+}
+
+.dash-mobile-summary {
+  display: none;
 }
 
 .dash-guild-card {
@@ -1193,26 +1281,59 @@ details.config-panel > summary {
   .dash-sidebar {
     position: sticky;
     top: 74px;
+    max-height: calc(100vh - 88px);
+    padding-right: 0;
     z-index: 25;
   }
   .dash-guild-card {
     display: none;
   }
-  .dash-tabs {
-    flex-direction: row;
-    overflow-x: auto;
-    padding: 6px;
+  .dash-mobile-drawer {
     border-radius: 14px;
-    scrollbar-width: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
   }
-  .dash-tabs::-webkit-scrollbar {
+  .dash-mobile-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .dash-mobile-summary::-webkit-details-marker {
     display: none;
   }
-  .dash-tab {
-    width: auto;
-    flex: none;
-    padding: 8px 12px;
+  .dash-mobile-summary::after {
+    content: "▾";
     font-size: 13px;
+    opacity: 0.75;
+  }
+  .dash-mobile-drawer[open] .dash-mobile-summary::after {
+    content: "▴";
+  }
+  .dash-mobile-drawer:not([open]) > .dash-nav-stack {
+    display: none;
+  }
+  .dash-mobile-drawer[open] > .dash-nav-stack {
+    padding: 0 8px 10px;
+  }
+  .dash-tabs {
+    flex-direction: column;
+    overflow-x: visible;
+    padding: 6px;
+    border-radius: 14px;
+  }
+  .dash-tab {
+    width: 100%;
+    padding: 9px 12px;
+    font-size: 13.5px;
   }
 }
 

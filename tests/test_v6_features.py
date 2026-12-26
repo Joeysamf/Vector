@@ -374,18 +374,37 @@ async def test_public_server_library_and_individual_page(tmp_path: Path) -> None
         lib_html = await lib_resp.text()
         assert "Liberty County RP" in lib_html
         assert "/s/liberty-rp" in lib_html
+        assert "Standby" not in lib_html
 
         api_resp = await client.get("/api/servers")
         api_data = await api_resp.json()
         assert api_data["count"] == 1
         assert api_data["servers"][0]["slug"] == "liberty-rp"
+        assert api_data["servers"][0]["max_players"] == 60
 
         page_resp = await client.get("/s/liberty-rp")
         assert page_resp.status == 200
         page_html = await page_resp.text()
         assert "Full server rules and active departments." in page_html
         assert "https://discord.gg/liberty" in page_html
+        assert "0 / 60" in page_html
+        assert "Standby" not in page_html
 
+        # 1-click quick-list works directly from /servers
+        bot.config_store.set(guild.id, GuildConfig(public_directory_enabled=False))
+        ql_resp = await client.post(
+            "/servers/quick-list",
+            cookies={SESSION_COOKIE_NAME: cookie_val},
+            data={
+                "csrf_token": sess.csrf_token,
+                "guild_id": str(guild.id),
+                "public_invite_url": "https://discord.gg/quick",
+                "public_tagline": "Quick listed!",
+            },
+            allow_redirects=False,
+        )
+        assert ql_resp.status == 302
+        assert ql_resp.headers["Location"] == "/s/liberty-county-rp"
         assert len(collect_public_servers(bot)) == 1
     db.close()
 

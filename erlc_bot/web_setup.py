@@ -447,12 +447,18 @@ class WebSetup:
         if not ok:
             return web.json_response({"ok": False, "error": str(data)})
         info = data if isinstance(data, dict) else {}
+        raw_max = info.get("MaxPlayers")
+        max_players = (
+            max(60, raw_max)
+            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
+            else 60
+        )
         return web.json_response(
             {
                 "ok": True,
                 "server_name": info.get("Name"),
                 "players": info.get("CurrentPlayers"),
-                "max_players": info.get("MaxPlayers"),
+                "max_players": max_players,
             }
         )
 
