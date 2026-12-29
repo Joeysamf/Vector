@@ -4,11 +4,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-ARG GIT_COMMIT_SHA=""
-ARG GIT_COMMIT_MESSAGE=""
-ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA} \
-    GIT_COMMIT_MESSAGE=${GIT_COMMIT_MESSAGE}
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg curl gosu \
     && rm -rf /var/lib/apt/lists/*
@@ -17,18 +12,29 @@ COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 WORKDIR /app
 
+# Install Python dependencies in a cached layer before copying app source.
+# Only re-runs when pyproject.toml / README.md / LICENSE.md change.
 COPY pyproject.toml README.md LICENSE.md ./
-COPY bot.py ./
-COPY erlc_bot ./erlc_bot
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
+RUN mkdir -p erlc_bot && touch erlc_bot/__init__.py \
     && pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -e . "yt-dlp[default]"
+    && pip install --no-cache-dir -e . "yt-dlp[default]" \
+    && rm -rf erlc_bot
 
 RUN useradd --create-home --shell /usr/sbin/nologin botuser \
     && mkdir -p /app/data/backups /app/data/transcripts/assets /app/data/uploads \
     && chown -R botuser:botuser /app
+
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Copy application code last so code edits reuse the cached dependency layer (~5-15s rebuilds).
+COPY --chown=botuser:botuser bot.py ./
+COPY --chown=botuser:botuser erlc_bot ./erlc_bot
+
+ARG GIT_COMMIT_SHA=""
+ARG GIT_COMMIT_MESSAGE=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA} \
+    GIT_COMMIT_MESSAGE=${GIT_COMMIT_MESSAGE}
 
 EXPOSE 8787
 
