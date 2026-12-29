@@ -1,7 +1,7 @@
 services:
-  erlc-bot:
+  vector:
     build: .
-    container_name: erlc-discord-bot
+    container_name: vector
     restart: unless-stopped
     env_file:
       - .env
