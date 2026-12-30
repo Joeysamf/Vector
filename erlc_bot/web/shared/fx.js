@@ -350,4 +350,38 @@
       });
     });
   }
+
+  // Searchable /commands directory filter
+  const cmdSearch = document.querySelector('[data-cmd-search="1"]');
+  if (cmdSearch) {
+    const items = Array.from(document.querySelectorAll('[data-cmd-item]'));
+    const countEl = document.getElementById('cmd-match-count');
+    const pills = Array.from(document.querySelectorAll('[data-cmd-cat]'));
+    let activeCat = 'all';
+
+    function applyFilter() {
+      const q = (cmdSearch.value || '').trim().toLowerCase();
+      let shown = 0;
+      items.forEach((el) => {
+        const hay = el.getAttribute('data-cmd-hay') || '';
+        const cat = el.getAttribute('data-cmd-group') || '';
+        const ok = (activeCat === 'all' || cat === activeCat) && (!q || hay.includes(q));
+        el.hidden = !ok;
+        if (ok) shown++;
+      });
+      if (countEl) {
+        countEl.textContent = `${shown} command${shown === 1 ? '' : 's'}`;
+      }
+    }
+
+    cmdSearch.addEventListener('input', applyFilter);
+    pills.forEach((p) => {
+      p.addEventListener('click', () => {
+        activeCat = p.getAttribute('data-cmd-cat') || 'all';
+        pills.forEach((b) => b.classList.toggle('btn-primary', b === p));
+        pills.forEach((b) => b.classList.toggle('btn-ghost', b !== p));
+        applyFilter();
+      });
+    });
+  }
 })();

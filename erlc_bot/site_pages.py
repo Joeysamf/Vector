@@ -1447,18 +1447,19 @@ def render_bot_home_page(
             else f'<div class="nav-avatar nav-avatar-fallback">{html.escape(logged_in_user[:1].upper())}</div>'
         )
         owner_btn = (
-            '<a class="btn btn-sm btn-accent" href="/admin">Owner Panel</a>'
+            '<a class="nav-link" href="/admin">Admin</a>'
             if is_owner
             else ""
         )
         nav_right = f"""
         <div class="nav-user">
-          <span class="user-chip">{avatar_html}<span>{html.escape(logged_in_user)}</span></span>
-          <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
-          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
+          <button type="button" class="nav-link" data-pwa-install="1" hidden>Install</button>
+          <a class="nav-link" href="/commands">Commands</a>
+          <a class="nav-link" href="/servers">Library</a>
           {owner_btn}
-          <a class="btn btn-sm btn-ghost" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite Vector ↗</a>
-          <a class="btn btn-sm btn-primary" href="/dashboard">Open Dashboard →</a>
+          <a class="nav-link" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite ↗</a>
+          <a class="btn btn-sm btn-primary" href="/dashboard">Dashboard →</a>
+          <span class="user-chip" title="{html.escape(logged_in_user)}">{avatar_html}<span>{html.escape(logged_in_user)}</span></span>
         </div>
         """
         primary_cta = (
@@ -1468,9 +1469,10 @@ def render_bot_home_page(
     else:
         nav_right = f"""
         <div class="nav-user">
-          <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
-          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
-          <a class="btn btn-sm btn-ghost" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite Vector ↗</a>
+          <button type="button" class="nav-link" data-pwa-install="1" hidden>Install</button>
+          <a class="nav-link" href="/commands">Commands</a>
+          <a class="nav-link" href="/servers">Library</a>
+          <a class="nav-link" href="{html.escape(invite_url)}" target="_blank" rel="noopener noreferrer">Invite ↗</a>
           <a class="btn btn-sm btn-primary" href="/auth/login">{_ICON_DISCORD} Log in</a>
         </div>
         """
@@ -1501,7 +1503,7 @@ def render_bot_home_page(
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/shared/theme.css?v=4">
+  <link rel="stylesheet" href="/static/shared/theme.css?v=5">
   <title>Vector — vector.joeysamf.dev</title>
   <style>{_LANDING_CSS}</style>
 </head>

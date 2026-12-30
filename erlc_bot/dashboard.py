@@ -72,7 +72,7 @@ PWA_APPLE_ICON_PATH = Path(__file__).resolve().parent / "assets" / "apple-touch-
 PWA_SERVICE_WORKER_JS = """\
 const CACHE_NAME = 'vector-pwa-v3';
 const STATIC_ASSETS = [
-  '/static/shared/theme.css?v=4',
+  '/static/shared/theme.css?v=5',
   '/static/shared/fx.js?v=5',
   '/assets/icon-192.png',
   '/assets/icon-512.png',
@@ -443,8 +443,8 @@ def _layout_page(
         or DEFAULT_BOT_INVITE_URL
     )
     invite_btn = (
-        f'<a class="btn btn-sm btn-ghost" href="{html.escape(invite_url)}" '
-        'target="_blank" rel="noopener noreferrer">Invite Vector ↗</a>'
+        f'<a class="nav-link" href="{html.escape(invite_url)}" '
+        'target="_blank" rel="noopener noreferrer">Invite ↗</a>'
     )
     if session is not None:
         avatar = (
@@ -453,28 +453,31 @@ def _layout_page(
             else f'<div class="nav-avatar nav-avatar-fallback">{html.escape(session.global_name[:1].upper())}</div>'
         )
         owner_btn = (
-            '<a class="btn btn-sm btn-accent" href="/admin">Owner Panel</a>'
+            '<a class="nav-link" href="/admin">Admin</a>'
             if is_owner
             else ""
         )
         nav_right = f"""
         <div class="nav-user">
-          <span class="user-chip">{avatar}<span>{html.escape(session.global_name)}</span></span>
-          <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
-          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
-          {invite_btn}
+          <button type="button" class="nav-link" data-pwa-install="1" hidden>Install</button>
+          <a class="nav-link" href="/">Home</a>
+          <a class="nav-link" href="/dashboard">Servers</a>
+          <a class="nav-link" href="/commands">Commands</a>
+          <a class="nav-link" href="/servers">Library</a>
           {owner_btn}
-          <a class="btn btn-sm btn-ghost" href="/dashboard">Servers</a>
-          <a class="btn btn-sm btn-ghost" href="/auth/logout">Log out</a>
+          <a class="nav-link" href="/auth/logout">Log out</a>
+          <span class="user-chip" title="{html.escape(session.global_name)}">{avatar}<span>{html.escape(session.global_name)}</span></span>
         </div>
         """
     else:
         nav_right = f"""
         <div class="nav-user">
-          <button type="button" class="btn btn-sm btn-ghost" data-pwa-install="1" hidden>⬇ Install App</button>
-          <a class="btn btn-sm btn-ghost" href="/servers">Server Library</a>
+          <button type="button" class="nav-link" data-pwa-install="1" hidden>Install</button>
+          <a class="nav-link" href="/">Home</a>
+          <a class="nav-link" href="/commands">Commands</a>
+          <a class="nav-link" href="/servers">Library</a>
           {invite_btn}
-          <a class="btn btn-sm btn-primary" href="/auth/login">Log in with Discord</a>
+          <a class="btn btn-sm btn-primary" href="/auth/login">Log in</a>
         </div>
         """
 
@@ -495,7 +498,7 @@ def _layout_page(
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/shared/theme.css?v=4">
+  <link rel="stylesheet" href="/static/shared/theme.css?v=5">
   <title>{html.escape(title)}</title>
 </head>
 <body>
@@ -687,6 +690,8 @@ class TicketDashboardServer:
     def _build_app(self) -> web.Application:
         app = web.Application(middlewares=[_security_headers_middleware])
         app.router.add_get("/", self.handle_home)
+        app.router.add_get("/commands", self.handle_commands)
+        app.router.add_get("/changelog", self.handle_changelog)
         app.router.add_get("/api/stats", self.handle_public_stats)
         app.router.add_get("/health", self.handle_health)
         app.router.add_get("/health/details", self.handle_health_details)
@@ -1027,6 +1032,160 @@ class TicketDashboardServer:
         return web.json_response(
             payload,
             headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    def _collect_slash_commands(self) -> list[dict[str, Any]]:
+        """Collect all registered slash commands and subcommands from bot.tree."""
+        items: list[dict[str, Any]] = []
+
+        def walk(cmd: Any, prefix: str = "", group_name: str = "General") -> None:
+            if hasattr(cmd, "commands") and isinstance(getattr(cmd, "commands", None), list):
+                next_prefix = f"{prefix} {cmd.name}".strip()
+                grp = cmd.name.capitalize() if not prefix else group_name
+                for sub in cmd.commands:
+                    walk(sub, next_prefix, grp)
+                return
+            full_name = f"/{(prefix + ' ' + cmd.name).strip()}"
+            desc = (getattr(cmd, "description", "") or "No description provided.").strip()
+            params: list[str] = []
+            for p in getattr(cmd, "parameters", []) or []:
+                pname = getattr(p, "display_name", None) or getattr(p, "name", "")
+                if pname:
+                    params.append(f"<{pname}>" if getattr(p, "required", True) else f"[{pname}]")
+            items.append({
+                "name": full_name,
+                "usage": f"{full_name} {' '.join(params)}".strip(),
+                "description": desc,
+                "group": group_name,
+            })
+
+        try:
+            for top in self.bot.tree.get_commands():
+                walk(top)
+        except Exception:
+            pass
+        items.sort(key=lambda x: (x["group"].lower(), x["name"].lower()))
+        return items
+
+    async def handle_commands(self, request: web.Request) -> web.StreamResponse:
+        session = await self._get_session_async(request)
+        cmds = self._collect_slash_commands()
+        groups = sorted({c["group"] for c in cmds})
+
+        cat_btns = ['<button type="button" class="btn btn-sm btn-primary" data-cmd-cat="all">All</button>']
+        for g in groups:
+            cat_btns.append(
+                f'<button type="button" class="btn btn-sm btn-ghost" data-cmd-cat="{html.escape(g.lower())}">{html.escape(g)}</button>'
+            )
+
+        cards: list[str] = []
+        for c in cmds:
+            hay = f"{c['name']} {c['usage']} {c['description']} {c['group']}".lower()
+            cards.append(
+                f'<div class="card" data-cmd-item="1" data-cmd-group="{html.escape(c["group"].lower())}" data-cmd-hay="{html.escape(hay)}" style="padding:16px 18px;gap:8px;">'
+                f'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
+                f'<code style="font-size:14px;font-weight:600;color:#fff;">{html.escape(c["usage"])}</code>'
+                f'<span class="meta-pill">{html.escape(c["group"])}</span>'
+                f'</div>'
+                f'<div style="font-size:13.5px;color:var(--text-secondary);line-height:1.55;">{html.escape(c["description"])}</div>'
+                f'</div>'
+            )
+
+        body = f"""
+        <div style="display:flex;flex-direction:column;gap:18px;">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div>
+              <span class="meta-pill" style="margin-bottom:10px;">Slash Commands</span>
+              <h1 style="margin:6px 0 6px;font-size:30px;letter-spacing:-0.03em;">Vector Commands</h1>
+              <p style="margin:0;color:var(--text-secondary);font-size:14.5px;">Search every live slash command registered on Vector.</p>
+            </div>
+            <span id="cmd-match-count" class="meta-pill">{len(cmds)} commands</span>
+          </div>
+
+          <div class="card" style="padding:16px;gap:12px;">
+            <input type="search" data-cmd-search="1" placeholder="Search commands, parameters, or descriptions..." autocomplete="off"
+              style="width:100%;height:42px;padding:0 14px;border-radius:11px;border:1px solid var(--border-strong);background:rgba(5,5,8,0.7);color:var(--text);font-family:var(--font-sans);font-size:14px;outline:none;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">{"".join(cat_btns)}</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px;">
+            {"".join(cards) if cards else '<div class="card">No slash commands loaded yet.</div>'}
+          </div>
+        </div>
+        """
+        return web.Response(
+            text=_layout_page(
+                title="Commands — Vector",
+                body_html=body,
+                session=session,
+                is_owner=self._is_owner_session(session),
+            ),
+            content_type="text/html",
+        )
+
+    async def handle_changelog(self, request: web.Request) -> web.StreamResponse:
+        session = await self._get_session_async(request)
+        now = time.monotonic()
+        cached = getattr(self, "_changelog_cache", None)
+        commits: list[dict[str, str]] = []
+        if cached and (now - cached[0]) < 900.0:
+            commits = cached[1]
+        else:
+            try:
+                timeout = aiohttp.ClientTimeout(total=6)
+                async with aiohttp.ClientSession(timeout=timeout) as http:
+                    async with http.get(
+                        "https://api.github.com/repos/Joeysamf/Vector/commits?per_page=20",
+                        headers={"Accept": "application/vnd.github+json", "User-Agent": "VectorDashboard/1.0"},
+                    ) as resp:
+                        if resp.status == 200:
+                            raw = await resp.json()
+                            for entry in raw if isinstance(raw, list) else []:
+                                sha = str(entry.get("sha") or "")[:7]
+                                commit = entry.get("commit") or {}
+                                msg = str(commit.get("message") or "").splitlines()[0].strip()
+                                date_iso = str(((commit.get("author") or {}).get("date")) or "")[:10]
+                                url = str(entry.get("html_url") or f"https://github.com/Joeysamf/Vector/commit/{sha}")
+                                if sha and msg:
+                                    commits.append({"sha": sha, "message": msg, "date": date_iso, "url": url})
+                            self._changelog_cache = (now, commits)
+            except Exception:
+                commits = cached[1] if cached else []
+
+        rows: list[str] = []
+        for c in commits:
+            rows.append(
+                f'<a class="card card-clickable" href="{html.escape(c["url"])}" target="_blank" rel="noopener noreferrer" style="padding:15px 18px;gap:6px;text-decoration:none;">'
+                f'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
+                f'<span style="font-size:14.5px;font-weight:600;color:var(--text);">{html.escape(c["message"])}</span>'
+                f'<span class="meta-pill">{html.escape(c["sha"])} · {html.escape(c["date"])}</span>'
+                f'</div>'
+                f'</a>'
+            )
+
+        body = f"""
+        <div style="display:flex;flex-direction:column;gap:18px;">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div>
+              <span class="meta-pill" style="margin-bottom:10px;">Updates</span>
+              <h1 style="margin:6px 0 6px;font-size:30px;letter-spacing:-0.03em;">Vector Changelog</h1>
+              <p style="margin:0;color:var(--text-secondary);font-size:14.5px;">Recent commits and improvements deployed to Vector.</p>
+            </div>
+            <a class="btn btn-sm btn-ghost" href="https://github.com/Joeysamf/Vector/commits/main" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            {"".join(rows) if rows else '<div class="card">No recent commits available right now.</div>'}
+          </div>
+        </div>
+        """
+        return web.Response(
+            text=_layout_page(
+                title="Changelog — Vector",
+                body_html=body,
+                session=session,
+                is_owner=self._is_owner_session(session),
+            ),
+            content_type="text/html",
         )
 
     async def handle_home(self, request: web.Request) -> web.StreamResponse:
