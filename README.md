@@ -78,14 +78,23 @@
    python bot.py
    ```
 
-### Option 2: Docker Compose
+### Option 2: Docker Compose (Prebuilt GHCR Image + Auto-Updates)
+Vector automatically builds and publishes `ghcr.io/joeysamf/vector:latest` on every push to `master` once CI passes. The included `docker-compose.yml` pulls that image and runs Watchtower to auto-update the container every 5 minutes:
+
 ```bash
 cp .env.example .env
 touch guilds.json
 mkdir -p data
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 The dashboard exposes a healthcheck endpoint at `http://localhost:8787/health`.
+
+To build from local source instead:
+```bash
+docker build -t ghcr.io/joeysamf/vector:latest .
+docker compose up -d vector
+```
 
 ---
 

@@ -1,8 +1,10 @@
 services:
   vector:
-    build: .
+    image: ghcr.io/joeysamf/vector:latest
     container_name: vector
     restart: unless-stopped
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -16,4 +18,11 @@ services:
     volumes:
       - ./data:/app/data
       - ./guilds.json:/app/guilds.json
-      - ./.git:/app/.git:ro
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: vector-watchtower
+    restart: unless-stopped
+    command: --label-enable --cleanup --interval 300
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
